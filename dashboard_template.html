@@ -951,7 +951,7 @@ function renderCompare() {
     points: ds.map((d, k) => ({ x: d / U().dist, y: diff[k], data: k })),
     yDomain: [lo, hi], bands: { pos: cA, neg: cB }, color: css("--text-secondary"), height: 200,
     yFmt: v => Math.abs(v) < 1e-6 ? "0" : byHr ? String(Math.round(Math.abs(v))) : fmtGap(v),
-    yTicks: byHr ? null : (y0, y1) => niceTicks(y0, y1, 5, [1, 2, 5, 10, 15, 30, 60, 120, 300]), xFmt: v => v.toFixed(1),
+    yTicks: (y0, y1) => niceTicks(y0, y1, 5, byHr ? [1, 2, 5, 10, 20, 50] : [1, 2, 5, 10, 15, 30, 60, 120, 300]), xFmt: v => v.toFixed(1),
     label: `${byHr ? "Heart rate difference" : "Time gap"} between ${nA} and ${nB} along the run`,
     tooltip: p => `<b>${fmtDist(ds[p.data])} ${U().label}</b><br>` +
       (Math.round(p.y) === 0 ? (byHr ? "same heart rate" : "level") : `${lead(p.y)[1]}${lead(p.y)[0]} ${word} by ${fmtDiff(p.y)}`) +
