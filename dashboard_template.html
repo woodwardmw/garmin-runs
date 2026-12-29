@@ -964,7 +964,7 @@ function renderCompare() {
     if (!step || e.altKey || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
     stopPlay();
-    key = Math.min(Math.max((key ?? (step > 0 ? -1 : ds.length)) + step * Math.max(1, Math.round(ds.length / 50)), 0), ds.length - 1);
+    key = key == null ? (step > 0 ? 0 : ds.length - 1) : Math.min(Math.max(key + step * Math.max(1, Math.round(ds.length / 50)), 0), ds.length - 1);
     gapChart.setHover(ds[key] / U().dist);
     showPoint(key);
   };
