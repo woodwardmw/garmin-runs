@@ -25,6 +25,9 @@
   --split-4: #ee7fac;
   --split-final: #008a17;
   --delta-good: #006c10;
+  --run-a: #257de0;
+  --run-b: #ec4647;
+  --even: #8c8c8c;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -45,6 +48,9 @@
     --split-4: #e24d8b;
     --split-final: #0aac23;
     --delta-good: #53c556;
+    --run-a: #338ced;
+    --run-b: #eb6263;
+    --even: #7a7a7a;
   }
 }
 * { box-sizing: border-box; }
@@ -83,7 +89,7 @@ h2 { font-size: 15px; font-weight: 600; margin: 0; }
 }
 .tooltip b { font-weight: 600; }
 .tooltip .key { display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 6px; border-radius: 1px; }
-#map { height: 440px; border-radius: 8px; z-index: 0; }
+#map, #cmp-map { height: 440px; border-radius: 8px; z-index: 0; }
 .map-legend { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); margin-top: 8px; flex-wrap: wrap; }
 .ramp { width: 140px; height: 8px; border-radius: 4px; }
 .marker-key { display: inline-flex; align-items: center; gap: 4px; margin-left: 12px; }
@@ -92,10 +98,24 @@ h2 { font-size: 15px; font-weight: 600; margin: 0; }
 .run-stats { display: flex; gap: 20px; flex-wrap: wrap; margin: 4px 0 12px; }
 .run-stats div { font-size: 13px; color: var(--text-secondary); }
 .run-stats b { display: block; font-size: 17px; color: var(--text-primary); font-weight: 600; }
-.nav button {
+.nav button, .btn {
   border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
   font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 6px; cursor: pointer;
 }
+select {
+  font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface-1); color: var(--text-primary); max-width: 100%;
+}
+.pick { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; flex: none; }
+:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+#cmp-readout { gap: 16px; color: var(--text-primary); font-variant-numeric: tabular-nums; min-height: 28px; }
+#cmp-readout.hint { color: var(--text-secondary); }
+.ramp-block { display: inline-flex; flex-direction: column; align-items: center; font-size: 11px; line-height: 1.2; flex: 0 1 140px; min-width: 80px; }
+.ramp-block .ramp { width: 100%; }
+.dash-key { display: inline-flex; align-items: center; gap: 6px; }
+.dash-key i { width: 18px; border-top: 2px dashed var(--text-secondary); display: inline-block; }
+.leaflet-control-attribution { font-size: 10px; }
 .nav button:disabled { color: var(--text-secondary); opacity: 0.5; cursor: default; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th { text-align: right; font-weight: 500; color: var(--text-secondary); padding: 6px 8px; border-bottom: 1px solid var(--axis); white-space: nowrap; }
@@ -172,6 +192,7 @@ th:first-child, td:first-child { text-align: left; }
       <div class="nav">
         <button id="older">← Older</button>
         <button id="newer">Newer →</button>
+        <button id="cmp-open">Compare ↓</button>
       </div>
     </div>
     <div class="run-stats" id="run-stats"></div>
@@ -206,6 +227,60 @@ th:first-child, td:first-child { text-align: left; }
     </div>
   </section>
 
+  <section class="card" id="cmp-panel">
+    <div class="card-head">
+      <div>
+        <h2>Compare two runs</h2>
+        <div class="sub" id="cmp-summary"></div>
+      </div>
+      <div class="controls">
+        <label class="pick"><i class="dot" style="background:var(--run-a);margin:0"></i><select id="cmp-a" aria-label="First run"></select></label>
+        <span class="sub">vs</span>
+        <button class="btn" id="cmp-swap" title="Swap the two runs" aria-label="Swap the two runs">⇄</button>
+        <label class="pick"><i class="dot" style="background:var(--run-b);margin:0"></i><select id="cmp-b" aria-label="Second run"></select></label>
+      </div>
+    </div>
+    <div class="run-grid">
+      <div>
+        <div id="cmp-map" role="img" aria-label="Both routes, colored by which run was ahead"></div>
+        <div class="map-legend">
+          <span>Compare</span>
+          <div class="seg" id="cmp-by" role="group" aria-label="Compare by">
+            <button data-v="time">Time gap</button>
+            <button data-v="hr">Heart rate</button>
+          </div>
+        </div>
+        <div class="map-legend">
+          <span id="cmp-ramp-title"></span>
+          <span id="cmp-ramp-b"></span>
+          <span class="ramp-block"><span class="ramp" id="cmp-ramp"></span>level</span>
+          <span id="cmp-ramp-a"></span>
+        </div>
+        <div class="map-legend">
+          <span class="dash-key" id="cmp-dash-key"></span>
+          <span class="marker-key"><i></i>Start</span>
+          <span class="marker-key"><i class="fill"></i>Finish</span>
+        </div>
+        <div class="map-legend">
+          <button class="btn" id="cmp-play" aria-pressed="false">Play</button>
+          <div class="map-legend" id="cmp-readout" style="margin:0"></div>
+        </div>
+      </div>
+      <div style="display:grid; gap:12px; align-content:start; min-width:0">
+        <div>
+          <div class="card-head"><h2 id="cmp-chart-title"></h2><span class="sub" id="cmp-gap-unit"></span></div>
+          <div class="legend" id="cmp-legend"></div>
+          <div class="chart" id="cmp-gap" tabindex="0" aria-describedby="cmp-readout"></div>
+        </div>
+        <div>
+          <h2 style="margin-bottom:4px">Splits</h2>
+          <div class="table-wrap"><table id="cmp-splits"></table></div>
+        </div>
+        <div class="note">Gaps use time since the start, so pauses count.</div>
+      </div>
+    </div>
+  </section>
+
   <section class="card">
     <div class="card-head"><h2>All runs</h2><span class="sub">click a row to view it</span></div>
     <div class="table-wrap"><table id="runs"></table></div>
@@ -227,13 +302,18 @@ const darkQuery = matchMedia("(prefers-color-scheme: dark)");
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 const runs = DATA.runs.map(r => ({ ...r, date: new Date(r.start_time), paceSm: r.timer_s / r.distance_m }));
-runs.forEach(r => r.smooth = smoothPace(r.track));
+runs.forEach(r => { r.smooth = smoothPace(r.track); r.track.hrs = smoothHr(r.track); });
 const state = {
   unit: localStorage.getItem("unit") || DATA.defaultUnit,
   range: localStorage.getItem("range") || "all",
   colorBy: "pace",
+  cmpBy: "time",
   selected: runs.length ? runs[runs.length - 1].id : null,
 };
+if (runs.length) {
+  state.cmpA = state.selected;
+  state.cmpB = similarPrev(runs[runs.length - 1]).id;
+}
 const U = () => UNITS[state.unit];
 
 // ---------- formatting ----------
@@ -253,6 +333,7 @@ const fmtDay = d => d.toLocaleDateString(undefined, { month: "short", day: "nume
 const fmtDayYear = d => d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 const fmtLong = d => d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })
   + " · " + d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+const fmtRow = d => d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
 const paceU = sm => sm * U().dist;
 
 // ---------- derived data ----------
@@ -264,6 +345,16 @@ function smoothPace(tr, half = 20) {
     while (b + 1 < n && tr.t[b + 1] <= tr.t[i] + half) b++;
     const dd = tr.d[b] - tr.d[a];
     if (dd > 5) out[i] = (tr.t[b] - tr.t[a]) / dd;
+  }
+  return out;
+}
+function smoothHr(tr, half = 10) {
+  const n = tr.t.length, out = new Array(n).fill(null);
+  let a = 0, b = -1, sum = 0, cnt = 0;
+  for (let i = 0; i < n; i++) {
+    while (b + 1 < n && tr.t[b + 1] <= tr.t[i] + half) { b++; if (tr.hr[b] != null) { sum += tr.hr[b]; cnt++; } }
+    while (tr.t[a] < tr.t[i] - half) { if (tr.hr[a] != null) { sum -= tr.hr[a]; cnt--; } a++; }
+    if (cnt) out[i] = sum / cnt;
   }
   return out;
 }
@@ -369,7 +460,8 @@ function el(tag, attrs = {}, parent) {
 // ---------- line chart ----------
 // opts: series [{name, color, points: [{x, y, data}]}] (or points + color for one series),
 //       xTime, xFmt, yFmt, yDomain, yTicks(min,max), invertY, dots, highlight(data)->bool,
-//       tooltip(point, hits)->html, onHover(point|null), onClick(point), height, label
+//       tooltip(point, hits)->html, onHover(point|null), onClick(point), height, label,
+//       bands {pos, neg}: shade the first series above / below zero
 function lineChart(container, opts) {
   container.innerHTML = "";
   const height = opts.height || 200;
@@ -417,6 +509,16 @@ function lineChart(container, opts) {
   const clipId = "c" + Math.random().toString(36).slice(2);
   el("rect", { x: m.left, y: m.top, width: iw, height: ih }, el("clipPath", { id: clipId }, el("defs", {}, svg)));
   const g = el("g", { "clip-path": `url(#${clipId})` }, svg);
+  if (opts.bands) {
+    const zy = Y(0), pts = series[0].pts;
+    const d = `M${X(pts[0].x)},${zy}` + pts.map(p => `L${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join("") + `L${X(pts[pts.length - 1].x)},${zy}Z`;
+    for (const [color, y, h] of [[opts.bands.pos, m.top, zy - m.top], [opts.bands.neg, zy, m.top + ih - zy]]) {
+      const id = "b" + Math.random().toString(36).slice(2);
+      el("rect", { x: m.left, y, width: iw, height: Math.max(h, 0) }, el("clipPath", { id }, el("defs", {}, svg)));
+      el("path", { d, fill: color, "fill-opacity": 0.3, "clip-path": `url(#${id})` }, g);
+    }
+    el("line", { x1: m.left, x2: m.left + iw, y1: zy, y2: zy, stroke: css("--axis"), "stroke-width": 1, "shape-rendering": "crispEdges" }, g);
+  }
   for (const s of series) {
     let d = "", pen = false, lastX = null;
     for (const p of s.points) {
@@ -487,17 +589,22 @@ function lineChart(container, opts) {
 
 // ---------- map ----------
 const map = L.map("map", { zoomControl: true, attributionControl: true, scrollWheelZoom: false });
-let tiles = null;
+const cmpMap = L.map("cmp-map", { zoomControl: true, attributionControl: true, scrollWheelZoom: false });
+for (const m of [map, cmpMap]) m.attributionControl.setPrefix(false);
+let tiles = [];
 const routeLayer = L.layerGroup().addTo(map);
+const cmpLayer = L.layerGroup().addTo(cmpMap);
 let hoverMarker = null;
 function setTiles() {
-  if (tiles) map.removeLayer(tiles);
+  tiles.forEach(t => t.remove());
   const style = darkQuery.matches ? "World_Dark_Gray_Base" : "World_Light_Gray_Base";
-  tiles = L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${style}/MapServer/tile/{z}/{y}/{x}`, {
+  tiles = [map, cmpMap].map(m => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${style}/MapServer/tile/{z}/{y}/{x}`, {
     maxZoom: 19, maxNativeZoom: 16,
     attribution: "Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors",
-  }).addTo(map);
+  }).addTo(m));
 }
+const hexRgb = h => h.match(/\w\w/g).map(v => parseInt(v, 16));
+const mixHex = (a, b, f) => "#" + hexRgb(a).map((v, k) => Math.round(v + (hexRgb(b)[k] - v) * f).toString(16).padStart(2, "0")).join("");
 function rampColor(t) {
   const ramp = darkQuery.matches ? RAMP.dark : RAMP.light;
   t = Math.min(Math.max(t, 0), 1) * (ramp.length - 1);
@@ -554,10 +661,50 @@ function mapHover(run, i) {
   } else hoverMarker.setLatLng(ll);
 }
 
+// ---------- compare ----------
+// first elapsed time each distance in dists (ascending) was reached
+function timesAt(tr, dists) {
+  let j = 0;
+  return dists.map(x => {
+    while (j < tr.d.length - 1 && tr.d[j] < x) j++;
+    if (j === 0 || tr.d[j] < x) return tr.t[j];
+    const f = (x - tr.d[j - 1]) / (tr.d[j] - tr.d[j - 1] || 1);
+    return tr.t[j - 1] + f * (tr.t[j] - tr.t[j - 1]);
+  });
+}
+function stateAt(tr, t) {
+  let lo = 0, hi = tr.t.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (tr.t[mid] <= t) lo = mid; else hi = mid - 1; }
+  const j = Math.min(lo + 1, tr.t.length - 1);
+  const f = j > lo ? Math.min(Math.max((t - tr.t[lo]) / (tr.t[j] - tr.t[lo]), 0), 1) : 0;
+  const mix = k => tr[k][lo] == null ? tr[k][j] : tr[k][j] == null ? tr[k][lo] : tr[k][lo] + f * (tr[k][j] - tr[k][lo]);
+  const lat = mix("lat"), lon = mix("lon");
+  return { d: mix("d"), hr: mix("hrs"), ll: lat == null || lon == null ? null : [lat, lon] };
+}
+function similarPrev(run) {
+  const i = runs.indexOf(run);
+  for (let k = i - 1; k >= 0; k--) if (Math.abs(runs[k].distance_m / run.distance_m - 1) < 0.1) return runs[k];
+  return prevRun(run) || run;
+}
+const fmtGap = s => (s = Math.round(Math.abs(s))) < 60 ? s + "s" : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
+const fmtShort = m => U().label === "mi" ? `${Math.round(m / 0.3048)} ft` : `${Math.round(m)} m`;
+let cmpAnim = null, cmpMarkers = [];
+function stopPlay() {
+  if (cmpAnim) cancelAnimationFrame(cmpAnim);
+  cmpAnim = null;
+  $("cmp-play").textContent = "Play";
+  $("cmp-play").setAttribute("aria-pressed", "false");
+}
+const CMP_HINT = "Hover or tap the chart, use the arrow keys on it, or press Play to see where each run was at the same moment.";
+function cmpHint() {
+  $("cmp-readout").className = "map-legend hint";
+  $("cmp-readout").textContent = CMP_HINT;
+}
+
 // ---------- rendering ----------
 const $ = id => document.getElementById(id);
 function renderControls() {
-  for (const [id, key] of [["range", "range"], ["unit", "unit"], ["color-by", "colorBy"]]) {
+  for (const [id, key] of [["range", "range"], ["unit", "unit"], ["color-by", "colorBy"], ["cmp-by", "cmpBy"]]) {
     for (const b of $(id).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.v === state[key]));
   }
 }
@@ -684,7 +831,7 @@ function renderSplits(list) {
     [...list].reverse().map(r => {
       const prev = prevRun(r);
       const overall = paceU(r.paceSm), prevOverall = prev ? paceU(prev.paceSm) : null;
-      return `<tr data-id="${r.id}" tabindex="0" aria-selected="${r.id === state.selected}"><td>${r.date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" })}</td>` +
+      return `<tr data-id="${r.id}" tabindex="0" aria-selected="${r.id === state.selected}"><td>${fmtRow(r.date)}</td>` +
         `<td>${fmtPace(overall)}${fmtChange(overall, prevOverall)}</td>` +
         cols.map(c => {
           const v = paceOf(r, c);
@@ -697,10 +844,166 @@ function renderSplits(list) {
   $("split-note").textContent = `Pace per ${per1}. The small number is the change from the same split on the previous run: −9s means 9 seconds per ${per1} faster.` +
     (maxFull > MAX_CHART_SPLITS ? ` The chart shows the first ${MAX_CHART_SPLITS} ${name.toLowerCase()}s and the final part; the table shows all of them.` : "");
 }
+function renderCompare() {
+  stopPlay();
+  cmpHint();
+  const a = runs.find(r => r.id === state.cmpA), b = runs.find(r => r.id === state.cmpB);
+  const opt = sel => runs.slice().reverse().map(r => `<option value="${r.id}"${r.id === sel ? " selected" : ""}>${fmtRow(r.date)} · ${fmtDist(r.distance_m)} ${U().label} · ${fmtPace(paceU(r.paceSm))}</option>`).join("");
+  $("cmp-a").innerHTML = opt(a.id);
+  $("cmp-b").innerHTML = opt(b.id);
+  const sameYear = a.date.getFullYear() === b.date.getFullYear();
+  const sameDay = a.date.toDateString() === b.date.toDateString();
+  const nameOf = r => (sameYear ? fmtDay(r.date) : fmtDayYear(r.date)) + (sameDay ? " " + r.date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "");
+  const nA = nameOf(a), nB = nameOf(b), cA = css("--run-a"), cB = css("--run-b");
+  const dotA = `<i class="dot" style="background:${cA}"></i>`, dotB = `<i class="dot" style="background:${cB}"></i>`;
+  const A = a.track, B = b.track;
+  const common = Math.min(A.d[A.d.length - 1], B.d[B.d.length - 1]);
+  const idx = A.d.map((d, i) => i).filter(i => A.d[i] <= common);
+  const ds = idx.map(i => A.d[i]);
+  const tA = timesAt(A, ds), tB = timesAt(B, ds);
+  const gap = tA.map((t, k) => tB[k] - t);
+  const hrA = tA.map(t => stateAt(A, t).hr), hrB = tB.map(t => stateAt(B, t).hr);
+  const byHr = state.cmpBy === "hr";
+  const diff = byHr ? hrA.map((h, k) => h == null || hrB[k] == null ? null : h - hrB[k]) : gap;
+  const fmtBpm = v => `${Math.round(Math.abs(v))} bpm`;
+  const fmtDiff = byHr ? fmtBpm : fmtGap, word = byHr ? "higher" : "ahead";
+  const endA = timesAt(A, [common])[0], endB = timesAt(B, [common])[0], endGap = endB - endA;
+  const lead = g => g > 0 ? [nA, dotA] : [nB, dotB];
+  const big = gap.reduce((m, g, k) => Math.abs(g) > Math.abs(gap[m]) ? k : m, 0);
+  const span = `${fmtDist(common)} ${U().label} both covered`;
+  $("cmp-summary").innerHTML = a === b ? "The same run is picked twice: choose another run to compare."
+    : Math.round(endGap) === 0 ? `Dead even over the ${span} (${fmtDur(endA)}).`
+    : `${lead(endGap)[1]}${lead(endGap)[0]} was ${fmtGap(endGap)} faster over the ${span} (${fmtDur(Math.min(endA, endB))} vs ${fmtDur(Math.max(endA, endB))}).` +
+      (Math.round(gap[big]) ? ` Biggest lead: ${lead(gap[big])[0]} by ${fmtGap(gap[big])} at ${fmtDist(ds[big])} ${U().label}.` : "") +
+      (byHr && a.avg_hr && b.avg_hr ? ` Average heart rate ${a.avg_hr} vs ${b.avg_hr} bpm.` : "");
+
+  // map
+  cmpLayer.clearLayers();
+  cmpMarkers = [];
+  const scale = Math.max(byHr ? 3 : 5, quantile(diff.map(v => v == null ? null : Math.abs(v)), 0.98) ?? 0);
+  const even = css("--even"), dashed = { color: css("--text-secondary"), weight: 2, dashArray: "4 6", interactive: false };
+  const gapColor = g => g == null ? even : mixHex(even, g > 0 ? cA : cB, Math.min(Math.abs(g) / scale, 1));
+  const llA = A.lat.map((v, i) => v == null || A.lon[i] == null ? null : [v, A.lon[i]]);
+  const llB = B.lat.map((v, i) => v == null || B.lon[i] == null ? null : [v, B.lon[i]]).filter(Boolean);
+  const ptsA = llA.filter(Boolean);
+  if (llB.length > 1) L.polyline(llB, dashed).addTo(cmpLayer);
+  if (ptsA.length > 1) {
+    const inA = llA.filter((ll, i) => ll && A.d[i] <= common), past = [inA[inA.length - 1], ...llA.filter((ll, i) => ll && A.d[i] > common)].filter(Boolean);
+    if (past.length > 1) L.polyline(past, dashed).addTo(cmpLayer);
+    L.polyline(inA, { color: css("--surface-1"), weight: 8, opacity: 0.9, interactive: false }).addTo(cmpLayer);
+    const gapAt = new Map(idx.map((i, k) => [i, diff[k]]));
+    let prev = null;
+    llA.forEach((ll, i) => {
+      if (!ll || !gapAt.has(i)) return;
+      if (prev != null) L.polyline([llA[prev], ll], { color: gapColor(gapAt.get(i)), weight: 4, lineCap: "round", interactive: false }).addTo(cmpLayer);
+      prev = i;
+    });
+    L.circleMarker(ptsA[0], { radius: 6, color: css("--text-primary"), weight: 2, fillColor: css("--surface-1"), fillOpacity: 1 }).bindTooltip("Start").addTo(cmpLayer);
+    L.circleMarker(ptsA[ptsA.length - 1], { radius: 6, color: css("--surface-1"), weight: 2, fillColor: css("--text-primary"), fillOpacity: 1 }).bindTooltip("Finish").addTo(cmpLayer);
+  }
+  cmpMarkers = [[B, cB], [A, cA]].map(([tr, color]) => ({
+    tr, m: L.circleMarker([0, 0], { radius: 8, color: css("--surface-1"), weight: 2, fillColor: color, opacity: 0, fillOpacity: 0, interactive: false }).addTo(cmpLayer),
+  }));
+  const all = ptsA.concat(llB);
+  if (all.length > 1) cmpMap.fitBounds(L.latLngBounds(all), { padding: [24, 24] });
+  const noGps = [[a, ptsA], [b, llB]].filter(([, pts]) => pts.length < 2).map(([r]) => nameOf(r));
+  $("cmp-ramp-title").textContent = noGps.length ? `No GPS for ${noGps.join(" or ")}.` : `${byHr ? "Heart rate" : "Gap"} along ${nA}'s route:`;
+  $("cmp-ramp").style.background = `linear-gradient(90deg, ${cB}, ${even}, ${cA})`;
+  $("cmp-ramp-b").innerHTML = `${dotB}${nB} ${word} ≥${fmtDiff(scale)}`;
+  $("cmp-ramp-a").innerHTML = `${dotA}${nA} ${word} ≥${fmtDiff(scale)}`;
+  $("cmp-dash-key").innerHTML = `<i></i>${nB}'s route${A.d[A.d.length - 1] > common + 50 ? `, and ${nA}'s beyond ${fmtDist(common)} ${U().label}` : ""}`;
+
+  const place = (sA, sB) => {
+    for (const c of cmpMarkers) {
+      const s = c.tr === A ? sA : sB;
+      if (s && s.ll) c.m.setLatLng(s.ll).setStyle({ opacity: 1, fillOpacity: 1 });
+      else c.m.setStyle({ opacity: 0, fillOpacity: 0 });
+    }
+  };
+  const bpm = h => h == null ? "–" : `${Math.round(h)} bpm`;
+  const hrLead = (h1, h2) => h1 == null || h2 == null ? "" : `<b>${Math.round(h1 - h2) === 0 ? "same heart rate" : `${lead(h1 - h2)[0]} ${fmtBpm(h1 - h2)} higher`}</b>`;
+  const showMoment = t => {
+    if (t == null) { place(); cmpHint(); return; }
+    const sA = stateAt(A, t), sB = stateAt(B, t);
+    place(sA, sB);
+    const dd = sA.d - sB.d, doneA = t >= A.t[A.t.length - 1], doneB = t >= B.t[B.t.length - 1];
+    const at = (s, done) => (done ? "finished" : `${fmtDist(s.d)} ${U().label}`) + (byHr && !done ? ` · ${bpm(s.hr)}` : "");
+    $("cmp-readout").className = "map-legend";
+    $("cmp-readout").innerHTML = `<span>${fmtDur(t)}</span><span>${dotA}${nA} ${at(sA, doneA)}</span><span>${dotB}${nB} ${at(sB, doneB)}</span>` +
+      (doneA || doneB ? "" : byHr ? hrLead(sA.hr, sB.hr) : `<b>${Math.abs(dd) < 1 ? "level" : `${lead(dd)[0]} ${fmtShort(Math.abs(dd))} ahead`}</b>`);
+  };
+  // heart rate is compared at the same distance, so both markers sit at that point
+  const showPoint = k => {
+    if (!byHr) return showMoment(k == null ? null : tA[k]);
+    if (k == null) { place(); cmpHint(); return; }
+    place(stateAt(A, tA[k]), stateAt(B, tB[k]));
+    $("cmp-readout").className = "map-legend";
+    $("cmp-readout").innerHTML = `<span>${fmtDist(ds[k])} ${U().label}</span><span>${dotA}${nA} ${bpm(hrA[k])} at ${fmtDur(tA[k])}</span><span>${dotB}${nB} ${bpm(hrB[k])} at ${fmtDur(tB[k])}</span>` + hrLead(hrA[k], hrB[k]);
+  };
+
+  // gap chart
+  $("cmp-chart-title").textContent = byHr ? "Heart rate difference" : "Gap";
+  $("cmp-gap-unit").textContent = `${byHr ? "bpm" : "time"} ${word}, by distance (${U().label})`;
+  $("cmp-legend").innerHTML = `<span><i style="background:${cA};height:8px;width:10px"></i>${nA} ${word} (above 0)</span><span><i style="background:${cB};height:8px;width:10px"></i>${nB} ${word} (below 0)</span>`;
+  const valid = diff.filter(v => v != null);
+  const lo = Math.min(0, ...valid), hi = Math.max(0, ...valid);
+  const gapChart = lineChart($("cmp-gap"), {
+    points: ds.map((d, k) => ({ x: d / U().dist, y: diff[k], data: k })),
+    yDomain: [lo, hi], bands: { pos: cA, neg: cB }, color: css("--text-secondary"), height: 200,
+    yFmt: v => Math.abs(v) < 1e-6 ? "0" : byHr ? String(Math.round(Math.abs(v))) : fmtGap(v),
+    yTicks: (y0, y1) => niceTicks(y0, y1, 5, byHr ? [1, 2, 5, 10, 20, 50] : [1, 2, 5, 10, 15, 30, 60, 120, 300]), xFmt: v => v.toFixed(1),
+    label: `${byHr ? "Heart rate difference" : "Time gap"} between ${nA} and ${nB} along the run`,
+    tooltip: p => `<b>${fmtDist(ds[p.data])} ${U().label}</b><br>` +
+      (Math.round(p.y) === 0 ? (byHr ? "same heart rate" : "level") : `${lead(p.y)[1]}${lead(p.y)[0]} ${word} by ${fmtDiff(p.y)}`) +
+      (byHr ? `<br>${nA} ${bpm(hrA[p.data])} · ${nB} ${bpm(hrB[p.data])}` : `<br>${nA} ${fmtDur(tA[p.data])} · ${nB} ${fmtDur(tB[p.data])}`),
+    onHover: p => { if (!cmpAnim) showPoint(p ? p.data : null); },
+  });
+  let key = null;
+  $("cmp-gap").onkeydown = e => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    stopPlay();
+    key = key == null ? (step > 0 ? 0 : ds.length - 1) : Math.min(Math.max(key + step * Math.max(1, Math.round(ds.length / 50)), 0), ds.length - 1);
+    gapChart.setHover(ds[key] / U().dist);
+    showPoint(key);
+  };
+  $("cmp-gap").onblur = () => { key = null; gapChart.setHover(null); if (!cmpAnim) showMoment(null); };
+
+  $("cmp-play").onclick = () => {
+    if (cmpAnim) { stopPlay(); showMoment(null); gapChart.setHover(null); return; }
+    const T = Math.max(A.t[A.t.length - 1], B.t[B.t.length - 1]);
+    const dur = Math.min(Math.max(T / 60 * 1000, 8000), 20000);
+    let start = null;
+    $("cmp-play").textContent = "Stop";
+    $("cmp-play").setAttribute("aria-pressed", "true");
+    const frame = now => {
+      start ??= now;
+      const t = Math.min((now - start) / dur, 1) * T;
+      showMoment(t);
+      gapChart.setHover(Math.min(stateAt(A, t).d, common) / U().dist);
+      cmpAnim = t < T ? requestAnimationFrame(frame) : null;
+      if (!cmpAnim) { $("cmp-play").textContent = "Play"; $("cmp-play").setAttribute("aria-pressed", "false"); }
+    };
+    cmpAnim = requestAnimationFrame(frame);
+  };
+
+  // splits side by side
+  const sa = splits(a), sb = splits(b);
+  const rows = [];
+  for (let k = 0; k < Math.max(sa.length, sb.length); k++) {
+    const x = sa[k], y = sb[k];
+    const c = !x || !y || !comparable(x, y) ? null : byHr ? (x.hr == null || y.hr == null ? null : y.hr - x.hr) : x.pace - y.pace;
+    const full = [x, y].find(sp => sp && sp.full);
+    const cell = sp => !sp ? "–" : (byHr ? bpm(sp.hr) : fmtPace(sp.pace)) + (full && !sp.full ? ` <span class="sub">(${fmtDist(sp.dist)} ${U().label})</span>` : "");
+    rows.push(`<tr><td>${full ? full.label : `${(x || y).label} ${U().label}`}</td><td>${cell(x)}</td><td>${cell(y)}</td><td>${c == null ? "–" : Math.round(c) === 0 ? "even" : (c < 0 ? dotA + nA : dotB + nB) + " " + fmtDiff(c)}</td></tr>`);
+  }
+  $("cmp-splits").innerHTML = `<thead><tr><th>${U().label === "mi" ? "Mile" : "Km"}</th><th>${dotA}${nA}</th><th>${dotB}${nB}</th><th>${byHr ? "Higher by" : "Faster by"}</th></tr></thead><tbody>${rows.join("")}</tbody>`;
+}
 function renderTable(list) {
   $("runs").innerHTML = `<thead><tr><th>Date</th><th>Distance</th><th>Time</th><th>Pace</th><th>Avg HR</th><th>Max HR</th><th>Cadence</th><th>Ascent</th></tr></thead><tbody>` +
     [...list].reverse().map(r => `<tr data-id="${r.id}" tabindex="0" aria-selected="${r.id === state.selected}">
-      <td>${r.date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" })}</td>
+      <td>${fmtRow(r.date)}</td>
       <td>${fmtDist(r.distance_m)} ${U().label}</td><td>${fmtDur(r.timer_s)}</td><td>${fmtPace(paceU(r.paceSm))} /${U().label}</td>
       <td>${r.avg_hr ?? "–"}</td><td>${r.max_hr ?? "–"}</td><td>${r.avg_cadence_spm ? Math.round(r.avg_cadence_spm) : "–"}</td>
       <td>${r.ascent_m != null ? Math.round(r.ascent_m / U().elev) + " " + U().elevLabel : "–"}</td></tr>`).join("") + "</tbody>";
@@ -727,32 +1030,51 @@ function render() {
   renderTable(list);
   renderRun();
 }
+function renderAll() {
+  render();
+  if (runs.length) renderCompare();
+}
 
 // ---------- events ----------
-function bindSeg(id, key, persist) {
+function bindSeg(id, key, persist, redraw = render) {
   $(id).addEventListener("click", e => {
     const v = e.target.dataset && e.target.dataset.v;
     if (!v || v === state[key]) return;
     state[key] = v;
     if (persist) localStorage.setItem(key, v);
-    render();
+    redraw();
   });
 }
 bindSeg("range", "range", true);
-bindSeg("unit", "unit", true);
+bindSeg("unit", "unit", true, renderAll);
 bindSeg("color-by", "colorBy", false);
+bindSeg("cmp-by", "cmpBy", false, () => { renderControls(); renderCompare(); });
 for (const id of ["runs", "split-table"]) {
   $(id).addEventListener("click", e => { const tr = e.target.closest("tr[data-id]"); if (tr) selectRun(tr.dataset.id); });
   $(id).addEventListener("keydown", e => { const tr = e.target.closest("tr[data-id]"); if (tr && e.key === "Enter") selectRun(tr.dataset.id); });
 }
 $("older").addEventListener("click", () => { const i = runs.findIndex(r => r.id === state.selected); if (i > 0) selectRun(runs[i - 1].id); });
 $("newer").addEventListener("click", () => { const i = runs.findIndex(r => r.id === state.selected); if (i < runs.length - 1) selectRun(runs[i + 1].id); });
-darkQuery.addEventListener("change", () => { setTiles(); render(); });
-let resizeTimer;
-addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 150); });
+$("cmp-a").addEventListener("change", e => { state.cmpA = e.target.value; renderCompare(); });
+$("cmp-b").addEventListener("change", e => { state.cmpB = e.target.value; renderCompare(); });
+$("cmp-swap").addEventListener("click", () => { [state.cmpA, state.cmpB] = [state.cmpB, state.cmpA]; renderCompare(); });
+$("cmp-open").addEventListener("click", () => {
+  state.cmpA = state.selected;
+  state.cmpB = similarPrev(runs.find(r => r.id === state.selected)).id;
+  renderCompare();
+  $("cmp-panel").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+});
+darkQuery.addEventListener("change", () => { setTiles(); renderAll(); });
+let resizeTimer, lastWidth = innerWidth;
+addEventListener("resize", () => {
+  if (innerWidth === lastWidth) return;
+  lastWidth = innerWidth;
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(renderAll, 150);
+});
 
 setTiles();
-render();
+renderAll();
 </script>
 </body>
 </html>
