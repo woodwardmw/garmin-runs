@@ -244,6 +244,13 @@ th:first-child, td:first-child { text-align: left; }
       <div>
         <div id="cmp-map" role="img" aria-label="Both routes, colored by which run was ahead"></div>
         <div class="map-legend">
+          <span>Compare</span>
+          <div class="seg" id="cmp-by" role="group" aria-label="Compare by">
+            <button data-v="time">Time gap</button>
+            <button data-v="hr">Heart rate</button>
+          </div>
+        </div>
+        <div class="map-legend">
           <span id="cmp-ramp-title"></span>
           <span id="cmp-ramp-b"></span>
           <span class="ramp-block"><span class="ramp" id="cmp-ramp"></span>level</span>
@@ -261,7 +268,7 @@ th:first-child, td:first-child { text-align: left; }
       </div>
       <div style="display:grid; gap:12px; align-content:start; min-width:0">
         <div>
-          <div class="card-head"><h2>Gap</h2><span class="sub" id="cmp-gap-unit"></span></div>
+          <div class="card-head"><h2 id="cmp-chart-title"></h2><span class="sub" id="cmp-gap-unit"></span></div>
           <div class="legend" id="cmp-legend"></div>
           <div class="chart" id="cmp-gap" tabindex="0" aria-describedby="cmp-readout"></div>
         </div>
@@ -295,11 +302,12 @@ const darkQuery = matchMedia("(prefers-color-scheme: dark)");
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 const runs = DATA.runs.map(r => ({ ...r, date: new Date(r.start_time), paceSm: r.timer_s / r.distance_m }));
-runs.forEach(r => r.smooth = smoothPace(r.track));
+runs.forEach(r => { r.smooth = smoothPace(r.track); r.track.hrs = smoothHr(r.track); });
 const state = {
   unit: localStorage.getItem("unit") || DATA.defaultUnit,
   range: localStorage.getItem("range") || "all",
   colorBy: "pace",
+  cmpBy: "time",
   selected: runs.length ? runs[runs.length - 1].id : null,
 };
 if (runs.length) {
@@ -337,6 +345,16 @@ function smoothPace(tr, half = 20) {
     while (b + 1 < n && tr.t[b + 1] <= tr.t[i] + half) b++;
     const dd = tr.d[b] - tr.d[a];
     if (dd > 5) out[i] = (tr.t[b] - tr.t[a]) / dd;
+  }
+  return out;
+}
+function smoothHr(tr, half = 10) {
+  const n = tr.t.length, out = new Array(n).fill(null);
+  let a = 0, b = -1, sum = 0, cnt = 0;
+  for (let i = 0; i < n; i++) {
+    while (b + 1 < n && tr.t[b + 1] <= tr.t[i] + half) { b++; if (tr.hr[b] != null) { sum += tr.hr[b]; cnt++; } }
+    while (tr.t[a] < tr.t[i] - half) { if (tr.hr[a] != null) { sum -= tr.hr[a]; cnt--; } a++; }
+    if (cnt) out[i] = sum / cnt;
   }
   return out;
 }
@@ -554,11 +572,6 @@ function lineChart(container, opts) {
   const hit = el("rect", { x: m.left, y: 0, width: iw, height: m.top + ih, fill: "transparent" }, svg);
   if (opts.onClick) hit.style.cursor = "pointer";
   const xAt = e => nearestX(e.clientX - svg.getBoundingClientRect().left);
-  hit.addEventListener("pointerdown", e => {
-    const x = xAt(e);
-    show(x, true);
-    opts.onHover && opts.onHover(hitsAt(x)[0]?.point ?? null);
-  });
   hit.addEventListener("mousemove", e => {
     const x = xAt(e);
     show(x, true);
@@ -666,7 +679,7 @@ function stateAt(tr, t) {
   const f = j > lo ? Math.min(Math.max((t - tr.t[lo]) / (tr.t[j] - tr.t[lo]), 0), 1) : 0;
   const mix = k => tr[k][lo] == null ? tr[k][j] : tr[k][j] == null ? tr[k][lo] : tr[k][lo] + f * (tr[k][j] - tr[k][lo]);
   const lat = mix("lat"), lon = mix("lon");
-  return { d: mix("d"), ll: lat == null || lon == null ? null : [lat, lon] };
+  return { d: mix("d"), hr: mix("hrs"), ll: lat == null || lon == null ? null : [lat, lon] };
 }
 function similarPrev(run) {
   const i = runs.indexOf(run);
@@ -682,7 +695,7 @@ function stopPlay() {
   $("cmp-play").textContent = "Play";
   $("cmp-play").setAttribute("aria-pressed", "false");
 }
-const CMP_HINT = "Hover or tap the gap chart, use the arrow keys on it, or press Play to see where each run was at the same moment.";
+const CMP_HINT = "Hover or tap the chart, use the arrow keys on it, or press Play to see where each run was at the same moment.";
 function cmpHint() {
   $("cmp-readout").className = "map-legend hint";
   $("cmp-readout").textContent = CMP_HINT;
@@ -691,7 +704,7 @@ function cmpHint() {
 // ---------- rendering ----------
 const $ = id => document.getElementById(id);
 function renderControls() {
-  for (const [id, key] of [["range", "range"], ["unit", "unit"], ["color-by", "colorBy"]]) {
+  for (const [id, key] of [["range", "range"], ["unit", "unit"], ["color-by", "colorBy"], ["cmp-by", "cmpBy"]]) {
     for (const b of $(id).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.v === state[key]));
   }
 }
@@ -849,6 +862,11 @@ function renderCompare() {
   const ds = idx.map(i => A.d[i]);
   const tA = timesAt(A, ds), tB = timesAt(B, ds);
   const gap = tA.map((t, k) => tB[k] - t);
+  const hrA = tA.map(t => stateAt(A, t).hr), hrB = tB.map(t => stateAt(B, t).hr);
+  const byHr = state.cmpBy === "hr";
+  const diff = byHr ? hrA.map((h, k) => h == null || hrB[k] == null ? null : h - hrB[k]) : gap;
+  const fmtBpm = v => `${Math.round(Math.abs(v))} bpm`;
+  const fmtDiff = byHr ? fmtBpm : fmtGap, word = byHr ? "higher" : "ahead";
   const endA = timesAt(A, [common])[0], endB = timesAt(B, [common])[0], endGap = endB - endA;
   const lead = g => g > 0 ? [nA, dotA] : [nB, dotB];
   const big = gap.reduce((m, g, k) => Math.abs(g) > Math.abs(gap[m]) ? k : m, 0);
@@ -856,23 +874,24 @@ function renderCompare() {
   $("cmp-summary").innerHTML = a === b ? "The same run is picked twice: choose another run to compare."
     : Math.round(endGap) === 0 ? `Dead even over the ${span} (${fmtDur(endA)}).`
     : `${lead(endGap)[1]}${lead(endGap)[0]} was ${fmtGap(endGap)} faster over the ${span} (${fmtDur(Math.min(endA, endB))} vs ${fmtDur(Math.max(endA, endB))}).` +
-      (Math.round(gap[big]) ? ` Biggest lead: ${lead(gap[big])[0]} by ${fmtGap(gap[big])} at ${fmtDist(ds[big])} ${U().label}.` : "");
+      (Math.round(gap[big]) ? ` Biggest lead: ${lead(gap[big])[0]} by ${fmtGap(gap[big])} at ${fmtDist(ds[big])} ${U().label}.` : "") +
+      (byHr && a.avg_hr && b.avg_hr ? ` Average heart rate ${a.avg_hr} vs ${b.avg_hr} bpm.` : "");
 
   // map
   cmpLayer.clearLayers();
   cmpMarkers = [];
-  const scale = Math.max(5, quantile(gap.map(Math.abs), 0.98));
+  const scale = Math.max(byHr ? 3 : 5, quantile(diff.map(v => v == null ? null : Math.abs(v)), 0.98) ?? 0);
   const even = css("--even"), dashed = { color: css("--text-secondary"), weight: 2, dashArray: "4 6", interactive: false };
-  const gapColor = g => mixHex(even, g > 0 ? cA : cB, Math.min(Math.abs(g) / scale, 1));
+  const gapColor = g => g == null ? even : mixHex(even, g > 0 ? cA : cB, Math.min(Math.abs(g) / scale, 1));
   const llA = A.lat.map((v, i) => v == null || A.lon[i] == null ? null : [v, A.lon[i]]);
   const llB = B.lat.map((v, i) => v == null || B.lon[i] == null ? null : [v, B.lon[i]]).filter(Boolean);
   const ptsA = llA.filter(Boolean);
   if (llB.length > 1) L.polyline(llB, dashed).addTo(cmpLayer);
   if (ptsA.length > 1) {
-    const inA = llA.filter((ll, i) => ll && A.d[i] <= common), past = llA.filter((ll, i) => ll && A.d[i] >= common);
+    const inA = llA.filter((ll, i) => ll && A.d[i] <= common), past = [inA[inA.length - 1], ...llA.filter((ll, i) => ll && A.d[i] > common)].filter(Boolean);
     if (past.length > 1) L.polyline(past, dashed).addTo(cmpLayer);
     L.polyline(inA, { color: css("--surface-1"), weight: 8, opacity: 0.9, interactive: false }).addTo(cmpLayer);
-    const gapAt = new Map(idx.map((i, k) => [i, gap[k]]));
+    const gapAt = new Map(idx.map((i, k) => [i, diff[k]]));
     let prev = null;
     llA.forEach((ll, i) => {
       if (!ll || !gapAt.has(i)) return;
@@ -888,50 +907,66 @@ function renderCompare() {
   const all = ptsA.concat(llB);
   if (all.length > 1) cmpMap.fitBounds(L.latLngBounds(all), { padding: [24, 24] });
   const noGps = [[a, ptsA], [b, llB]].filter(([, pts]) => pts.length < 2).map(([r]) => nameOf(r));
-  $("cmp-ramp-title").textContent = noGps.length ? `No GPS for ${noGps.join(" or ")}.` : `Gap along ${nA}'s route:`;
+  $("cmp-ramp-title").textContent = noGps.length ? `No GPS for ${noGps.join(" or ")}.` : `${byHr ? "Heart rate" : "Gap"} along ${nA}'s route:`;
   $("cmp-ramp").style.background = `linear-gradient(90deg, ${cB}, ${even}, ${cA})`;
-  $("cmp-ramp-b").innerHTML = `${dotB}${nB} ahead ≥${fmtGap(scale)}`;
-  $("cmp-ramp-a").innerHTML = `${dotA}${nA} ahead ≥${fmtGap(scale)}`;
+  $("cmp-ramp-b").innerHTML = `${dotB}${nB} ${word} ≥${fmtDiff(scale)}`;
+  $("cmp-ramp-a").innerHTML = `${dotA}${nA} ${word} ≥${fmtDiff(scale)}`;
   $("cmp-dash-key").innerHTML = `<i></i>${nB}'s route${A.d[A.d.length - 1] > common + 50 ? `, and ${nA}'s beyond ${fmtDist(common)} ${U().label}` : ""}`;
 
-  const showMoment = t => {
-    if (t == null) { cmpMarkers.forEach(c => c.m.setStyle({ opacity: 0, fillOpacity: 0 })); cmpHint(); return; }
-    const sA = stateAt(A, t), sB = stateAt(B, t);
+  const place = (sA, sB) => {
     for (const c of cmpMarkers) {
       const s = c.tr === A ? sA : sB;
-      if (s.ll) c.m.setLatLng(s.ll).setStyle({ opacity: 1, fillOpacity: 1 });
+      if (s && s.ll) c.m.setLatLng(s.ll).setStyle({ opacity: 1, fillOpacity: 1 });
       else c.m.setStyle({ opacity: 0, fillOpacity: 0 });
     }
+  };
+  const bpm = h => h == null ? "–" : `${Math.round(h)} bpm`;
+  const hrLead = (h1, h2) => h1 == null || h2 == null ? "" : `<b>${Math.round(h1 - h2) === 0 ? "same heart rate" : `${lead(h1 - h2)[0]} ${fmtBpm(h1 - h2)} higher`}</b>`;
+  const showMoment = t => {
+    if (t == null) { place(); cmpHint(); return; }
+    const sA = stateAt(A, t), sB = stateAt(B, t);
+    place(sA, sB);
     const dd = sA.d - sB.d, doneA = t >= A.t[A.t.length - 1], doneB = t >= B.t[B.t.length - 1];
-    const at = (s, done) => done ? "finished" : `${fmtDist(s.d)} ${U().label}`;
+    const at = (s, done) => (done ? "finished" : `${fmtDist(s.d)} ${U().label}`) + (byHr && !done ? ` · ${bpm(s.hr)}` : "");
     $("cmp-readout").className = "map-legend";
     $("cmp-readout").innerHTML = `<span>${fmtDur(t)}</span><span>${dotA}${nA} ${at(sA, doneA)}</span><span>${dotB}${nB} ${at(sB, doneB)}</span>` +
-      (doneA || doneB ? "" : `<b>${Math.abs(dd) < 1 ? "level" : `${lead(dd)[0]} ${fmtShort(Math.abs(dd))} ahead`}</b>`);
+      (doneA || doneB ? "" : byHr ? hrLead(sA.hr, sB.hr) : `<b>${Math.abs(dd) < 1 ? "level" : `${lead(dd)[0]} ${fmtShort(Math.abs(dd))} ahead`}</b>`);
+  };
+  // heart rate is compared at the same distance, so both markers sit at that point
+  const showPoint = k => {
+    if (!byHr) return showMoment(k == null ? null : tA[k]);
+    if (k == null) { place(); cmpHint(); return; }
+    place(stateAt(A, tA[k]), stateAt(B, tB[k]));
+    $("cmp-readout").className = "map-legend";
+    $("cmp-readout").innerHTML = `<span>${fmtDist(ds[k])} ${U().label}</span><span>${dotA}${nA} ${bpm(hrA[k])} at ${fmtDur(tA[k])}</span><span>${dotB}${nB} ${bpm(hrB[k])} at ${fmtDur(tB[k])}</span>` + hrLead(hrA[k], hrB[k]);
   };
 
   // gap chart
-  $("cmp-gap-unit").textContent = `time ahead, by distance (${U().label})`;
-  $("cmp-legend").innerHTML = `<span><i style="background:${cA};height:8px;width:10px"></i>${nA} ahead (above 0)</span><span><i style="background:${cB};height:8px;width:10px"></i>${nB} ahead (below 0)</span>`;
-  const lo = Math.min(0, ...gap), hi = Math.max(0, ...gap);
+  $("cmp-chart-title").textContent = byHr ? "Heart rate difference" : "Gap";
+  $("cmp-gap-unit").textContent = `${byHr ? "bpm" : "time"} ${word}, by distance (${U().label})`;
+  $("cmp-legend").innerHTML = `<span><i style="background:${cA};height:8px;width:10px"></i>${nA} ${word} (above 0)</span><span><i style="background:${cB};height:8px;width:10px"></i>${nB} ${word} (below 0)</span>`;
+  const valid = diff.filter(v => v != null);
+  const lo = Math.min(0, ...valid), hi = Math.max(0, ...valid);
   const gapChart = lineChart($("cmp-gap"), {
-    points: ds.map((d, k) => ({ x: d / U().dist, y: gap[k], data: k })),
+    points: ds.map((d, k) => ({ x: d / U().dist, y: diff[k], data: k })),
     yDomain: [lo, hi], bands: { pos: cA, neg: cB }, color: css("--text-secondary"), height: 200,
-    yFmt: v => Math.abs(v) < 1e-6 ? "0" : fmtGap(v), yTicks: (y0, y1) => niceTicks(y0, y1, 5, [1, 2, 5, 10, 15, 30, 60, 120, 300]), xFmt: v => v.toFixed(1),
-    label: `Time gap between ${nA} and ${nB} along the run`,
+    yFmt: v => Math.abs(v) < 1e-6 ? "0" : byHr ? String(Math.round(Math.abs(v))) : fmtGap(v),
+    yTicks: byHr ? null : (y0, y1) => niceTicks(y0, y1, 5, [1, 2, 5, 10, 15, 30, 60, 120, 300]), xFmt: v => v.toFixed(1),
+    label: `${byHr ? "Heart rate difference" : "Time gap"} between ${nA} and ${nB} along the run`,
     tooltip: p => `<b>${fmtDist(ds[p.data])} ${U().label}</b><br>` +
-      (Math.round(p.y) === 0 ? "level" : `${lead(p.y)[1]}${lead(p.y)[0]} ahead by ${fmtGap(p.y)}`) +
-      `<br>${nA} ${fmtDur(tA[p.data])} · ${nB} ${fmtDur(tB[p.data])}`,
-    onHover: p => { if (!cmpAnim) showMoment(p ? tA[p.data] : null); },
+      (Math.round(p.y) === 0 ? (byHr ? "same heart rate" : "level") : `${lead(p.y)[1]}${lead(p.y)[0]} ${word} by ${fmtDiff(p.y)}`) +
+      (byHr ? `<br>${nA} ${bpm(hrA[p.data])} · ${nB} ${bpm(hrB[p.data])}` : `<br>${nA} ${fmtDur(tA[p.data])} · ${nB} ${fmtDur(tB[p.data])}`),
+    onHover: p => { if (!cmpAnim) showPoint(p ? p.data : null); },
   });
   let key = null;
   $("cmp-gap").onkeydown = e => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-    if (!step) return;
+    if (!step || e.altKey || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
     stopPlay();
     key = Math.min(Math.max((key ?? (step > 0 ? -1 : ds.length)) + step * Math.max(1, Math.round(ds.length / 50)), 0), ds.length - 1);
     gapChart.setHover(ds[key] / U().dist);
-    showMoment(tA[key]);
+    showPoint(key);
   };
   $("cmp-gap").onblur = () => { key = null; gapChart.setHover(null); if (!cmpAnim) showMoment(null); };
 
@@ -957,12 +992,13 @@ function renderCompare() {
   const sa = splits(a), sb = splits(b);
   const rows = [];
   for (let k = 0; k < Math.max(sa.length, sb.length); k++) {
-    const x = sa[k], y = sb[k], c = x && y && comparable(x, y) ? x.pace - y.pace : null;
+    const x = sa[k], y = sb[k];
+    const c = !x || !y || !comparable(x, y) ? null : byHr ? (x.hr == null || y.hr == null ? null : y.hr - x.hr) : x.pace - y.pace;
     const full = [x, y].find(sp => sp && sp.full);
-    const cell = sp => !sp ? "–" : fmtPace(sp.pace) + (full && !sp.full ? ` <span class="sub">(${fmtDist(sp.dist)} ${U().label})</span>` : "");
-    rows.push(`<tr><td>${full ? full.label : `${(x || y).label} ${U().label}`}</td><td>${cell(x)}</td><td>${cell(y)}</td><td>${c == null ? "–" : Math.round(c) === 0 ? "even" : (c < 0 ? dotA + nA : dotB + nB) + " " + fmtGap(c)}</td></tr>`);
+    const cell = sp => !sp ? "–" : (byHr ? bpm(sp.hr) : fmtPace(sp.pace)) + (full && !sp.full ? ` <span class="sub">(${fmtDist(sp.dist)} ${U().label})</span>` : "");
+    rows.push(`<tr><td>${full ? full.label : `${(x || y).label} ${U().label}`}</td><td>${cell(x)}</td><td>${cell(y)}</td><td>${c == null ? "–" : Math.round(c) === 0 ? "even" : (c < 0 ? dotA + nA : dotB + nB) + " " + fmtDiff(c)}</td></tr>`);
   }
-  $("cmp-splits").innerHTML = `<thead><tr><th>${U().label === "mi" ? "Mile" : "Km"}</th><th>${dotA}${nA}</th><th>${dotB}${nB}</th><th>Faster by</th></tr></thead><tbody>${rows.join("")}</tbody>`;
+  $("cmp-splits").innerHTML = `<thead><tr><th>${U().label === "mi" ? "Mile" : "Km"}</th><th>${dotA}${nA}</th><th>${dotB}${nB}</th><th>${byHr ? "Higher by" : "Faster by"}</th></tr></thead><tbody>${rows.join("")}</tbody>`;
 }
 function renderTable(list) {
   $("runs").innerHTML = `<thead><tr><th>Date</th><th>Distance</th><th>Time</th><th>Pace</th><th>Avg HR</th><th>Max HR</th><th>Cadence</th><th>Ascent</th></tr></thead><tbody>` +
@@ -1012,6 +1048,7 @@ function bindSeg(id, key, persist, redraw = render) {
 bindSeg("range", "range", true);
 bindSeg("unit", "unit", true, renderAll);
 bindSeg("color-by", "colorBy", false);
+bindSeg("cmp-by", "cmpBy", false, () => { renderControls(); renderCompare(); });
 for (const id of ["runs", "split-table"]) {
   $(id).addEventListener("click", e => { const tr = e.target.closest("tr[data-id]"); if (tr) selectRun(tr.dataset.id); });
   $(id).addEventListener("keydown", e => { const tr = e.target.closest("tr[data-id]"); if (tr && e.key === "Enter") selectRun(tr.dataset.id); });
