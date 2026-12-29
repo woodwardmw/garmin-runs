@@ -53,3 +53,7 @@ Activities already imported are skipped, so re-importing is safe.
 - `build_dashboard.py`: writes `dashboard.html` from `dashboard_template.html`
   with the running activities embedded.
 - `data/`: the private data repo (`fit/` is committed; `runs.db` is rebuilt).
+
+## License
+
+MIT. See [LICENSE](LICENSE). This covers the code only, not the activity data in the private data repo.
