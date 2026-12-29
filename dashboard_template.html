@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Runs</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface-1: #ffffff;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11,11,11,0.10);
+  --wash: rgba(11,11,11,0.04);
+  --series-pace: #257de0;
+  --series-hr: #f47230;
+  --split-1: #6a4ce2;
+  --split-2: #00b894;
+  --split-3: #f2a600;
+  --split-4: #ee7fac;
+  --split-final: #008a17;
+  --delta-good: #006c10;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface-1: #191919;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255,255,255,0.10);
+    --wash: rgba(255,255,255,0.05);
+    --series-pace: #338ced;
+    --series-hr: #e76624;
+    --split-1: #9887ef;
+    --split-2: #00a888;
+    --split-3: #d28e05;
+    --split-4: #e24d8b;
+    --split-final: #0aac23;
+    --delta-good: #53c556;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--page); color: var(--text-primary);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main { max-width: 1280px; margin: 0 auto; padding: 24px; display: grid; gap: 16px; }
+header { display: flex; align-items: end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+h1 { font-size: 22px; font-weight: 600; margin: 0; }
+h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.sub { color: var(--text-secondary); font-size: 13px; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px; min-width: 0; }
+.card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; flex-wrap: wrap; }
+.controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; padding: 2px; background: var(--surface-1); }
+.seg button {
+  border: 0; background: none; color: var(--text-secondary); font: inherit; font-size: 13px;
+  padding: 4px 10px; border-radius: 6px; cursor: pointer;
+}
+.seg button:hover { background: var(--wash); }
+.seg button[aria-pressed="true"] { background: var(--wash); color: var(--text-primary); font-weight: 600; }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.tile .label { color: var(--text-secondary); font-size: 13px; }
+.tile .value { font-size: 26px; font-weight: 600; margin-top: 2px; }
+.tile .unit { font-size: 14px; font-weight: 400; color: var(--text-secondary); margin-left: 3px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.run-grid { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; }
+.chart { position: relative; }
+.chart svg { display: block; overflow: visible; }
+.chart text { fill: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.tooltip {
+  position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 10px; font-size: 12px; white-space: nowrap; z-index: 5;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.12); display: none;
+}
+.tooltip b { font-weight: 600; }
+.tooltip .key { display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 6px; border-radius: 1px; }
+#map { height: 440px; border-radius: 8px; z-index: 0; }
+.map-legend { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); margin-top: 8px; flex-wrap: wrap; }
+.ramp { width: 140px; height: 8px; border-radius: 4px; }
+.marker-key { display: inline-flex; align-items: center; gap: 4px; margin-left: 12px; }
+.marker-key i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; border: 2px solid var(--text-primary); }
+.marker-key i.fill { background: var(--text-primary); }
+.run-stats { display: flex; gap: 20px; flex-wrap: wrap; margin: 4px 0 12px; }
+.run-stats div { font-size: 13px; color: var(--text-secondary); }
+.run-stats b { display: block; font-size: 17px; color: var(--text-primary); font-weight: 600; }
+.nav button {
+  border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
+  font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 6px; cursor: pointer;
+}
+.nav button:disabled { color: var(--text-secondary); opacity: 0.5; cursor: default; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: right; font-weight: 500; color: var(--text-secondary); padding: 6px 8px; border-bottom: 1px solid var(--axis); white-space: nowrap; }
+td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+#runs tbody tr { cursor: pointer; }
+#runs tbody tr:hover { background: var(--wash); }
+#runs tbody tr[aria-selected="true"] { background: var(--wash); box-shadow: inset 3px 0 0 var(--series-pace); font-weight: 600; }
+.table-wrap { overflow-x: auto; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 14px; height: 2px; border-radius: 1px; display: inline-block; }
+.delta { display: inline-block; min-width: 3.4em; text-align: right; font-size: 12px; color: var(--text-secondary); margin-left: 4px; }
+.delta.good { color: var(--delta-good); }
+#split-table tbody tr { cursor: pointer; }
+#split-table tbody tr:hover { background: var(--wash); }
+#split-table tbody tr[aria-selected="true"] { background: var(--wash); box-shadow: inset 3px 0 0 var(--series-pace); }
+.note { color: var(--text-secondary); font-size: 12px; margin-top: 8px; }
+.empty { padding: 48px; text-align: center; color: var(--text-secondary); }
+.leaflet-container { background: var(--page); font: inherit; }
+@media (max-width: 900px) {
+  .tiles { grid-template-columns: repeat(2, 1fr); }
+  .two, .run-grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main id="app">
+  <header>
+    <div>
+      <h1>Runs</h1>
+      <div class="sub" id="subtitle"></div>
+    </div>
+    <div class="controls">
+      <div class="seg" id="range" role="group" aria-label="Date range">
+        <button data-v="30">30 days</button>
+        <button data-v="90">90 days</button>
+        <button data-v="365">12 months</button>
+        <button data-v="all">All time</button>
+      </div>
+      <div class="seg" id="unit" role="group" aria-label="Units">
+        <button data-v="mi">mi</button>
+        <button data-v="km">km</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="tiles" id="tiles"></section>
+
+  <section class="two">
+    <div class="card">
+      <div class="card-head"><h2>Average pace per run</h2><span class="sub">faster is higher</span></div>
+      <div class="chart" id="trend-pace"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Average heart rate per run</h2><span class="sub">bpm</span></div>
+      <div class="chart" id="trend-hr"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2 id="split-title">Mile splits, run to run</h2><span class="sub">faster is higher</span></div>
+    <div class="legend" id="split-legend"></div>
+    <div class="chart" id="trend-splits"></div>
+    <div class="table-wrap" style="margin-top:12px"><table id="split-table"></table></div>
+    <div class="note" id="split-note"></div>
+  </section>
+
+  <section class="card" id="run-panel">
+    <div class="card-head">
+      <div>
+        <h2 id="run-title"></h2>
+      </div>
+      <div class="nav">
+        <button id="older">← Older</button>
+        <button id="newer">Newer →</button>
+      </div>
+    </div>
+    <div class="run-stats" id="run-stats"></div>
+    <div class="run-grid">
+      <div>
+        <div id="map" role="img" aria-label="Route map"></div>
+        <div class="map-legend">
+          <span>Color by</span>
+          <div class="seg" id="color-by" role="group" aria-label="Color route by">
+            <button data-v="pace">Pace</button>
+            <button data-v="hr">Heart rate</button>
+          </div>
+          <span id="ramp-lo"></span><span class="ramp" id="ramp"></span><span id="ramp-hi"></span>
+          <span class="marker-key"><i></i>Start</span>
+          <span class="marker-key"><i class="fill"></i>Finish</span>
+        </div>
+      </div>
+      <div style="display:grid; gap:12px; align-content:start; min-width:0">
+        <div>
+          <div class="card-head"><h2>Pace</h2><span class="sub" id="pace-unit"></span></div>
+          <div class="chart" id="run-pace"></div>
+        </div>
+        <div>
+          <div class="card-head"><h2>Heart rate</h2><span class="sub">bpm</span></div>
+          <div class="chart" id="run-hr"></div>
+        </div>
+        <div>
+          <h2 style="margin-bottom:4px">Splits</h2>
+          <div class="table-wrap"><table id="splits"></table></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>All runs</h2><span class="sub">click a row to view it</span></div>
+    <div class="table-wrap"><table id="runs"></table></div>
+  </section>
+</main>
+
+<script>
+const DATA = __DATA__;
+const NS = "http://www.w3.org/2000/svg";
+const UNITS = {
+  mi: { dist: 1609.344, label: "mi", elev: 0.3048, elevLabel: "ft" },
+  km: { dist: 1000, label: "km", elev: 1, elevLabel: "m" },
+};
+const RAMP = {
+  light: ["#84b9f3", "#6aabf1", "#519ced", "#338ced", "#257de0", "#2370cd", "#1b64be", "#1757ac", "#0f4a96", "#0e3d7e"],
+  dark: ["#1757ac", "#1b64be", "#2370cd", "#257de0", "#338ced", "#519ced", "#6aabf1", "#84b9f3", "#9dc8f7", "#b6d5f8", "#cce3fd"],
+};
+const darkQuery = matchMedia("(prefers-color-scheme: dark)");
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+const runs = DATA.runs.map(r => ({ ...r, date: new Date(r.start_time), paceSm: r.timer_s / r.distance_m }));
+runs.forEach(r => r.smooth = smoothPace(r.track));
+const state = {
+  unit: localStorage.getItem("unit") || DATA.defaultUnit,
+  range: localStorage.getItem("range") || "all",
+  colorBy: "pace",
+  selected: runs.length ? runs[runs.length - 1].id : null,
+};
+const U = () => UNITS[state.unit];
+
+// ---------- formatting ----------
+function fmtPace(secPerUnit) {
+  if (secPerUnit == null || !isFinite(secPerUnit)) return "–";
+  let m = Math.floor(secPerUnit / 60), s = Math.round(secPerUnit - m * 60);
+  if (s === 60) { m += 1; s = 0; }
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+function fmtDur(sec) {
+  sec = Math.round(sec);
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
+}
+const fmtDist = (m, dp = 2) => (m / U().dist).toFixed(dp);
+const fmtDay = d => d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+const fmtDayYear = d => d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+const fmtLong = d => d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })
+  + " · " + d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+const paceU = sm => sm * U().dist;
+
+// ---------- derived data ----------
+function smoothPace(tr, half = 20) {
+  const n = tr.t.length, out = new Array(n).fill(null);
+  let a = 0, b = 0;
+  for (let i = 0; i < n; i++) {
+    while (tr.t[a] < tr.t[i] - half) a++;
+    while (b + 1 < n && tr.t[b + 1] <= tr.t[i] + half) b++;
+    const dd = tr.d[b] - tr.d[a];
+    if (dd > 5) out[i] = (tr.t[b] - tr.t[a]) / dd;
+  }
+  return out;
+}
+function interpTime(tr, dist) {
+  let i = tr.d.findIndex(d => d >= dist);
+  if (i <= 0) return i === 0 ? tr.t[0] : null;
+  const f = (dist - tr.d[i - 1]) / (tr.d[i] - tr.d[i - 1] || 1);
+  return tr.t[i - 1] + f * (tr.t[i] - tr.t[i - 1]);
+}
+function splits(run) {
+  const tr = run.track, step = U().dist, total = tr.d[tr.d.length - 1], out = [];
+  for (let start = 0; start < total - step * 0.05; start += step) {
+    const end = Math.min(start + step, total);
+    const t0 = interpTime(tr, start) ?? 0, t1 = interpTime(tr, end);
+    let hrSum = 0, hrW = 0, alt0 = null, alt1 = null;
+    for (let i = 1; i < tr.t.length; i++) {
+      if (tr.d[i] < start || tr.d[i - 1] > end) continue;
+      const w = tr.t[i] - tr.t[i - 1];
+      if (tr.hr[i] != null) { hrSum += tr.hr[i] * w; hrW += w; }
+      if (tr.alt[i] != null) { if (alt0 == null) alt0 = tr.alt[i]; alt1 = tr.alt[i]; }
+    }
+    out.push({
+      full: end - start >= step * 0.999,
+      dist: end - start,
+      label: end - start < step * 0.999 ? fmtDist(end - start) : String(out.length + 1),
+      pace: (t1 - t0) / (end - start) * step,
+      time: t1 - t0,
+      hr: hrW ? Math.round(hrSum / hrW) : null,
+      elev: alt0 != null ? (alt1 - alt0) / U().elev : null,
+    });
+  }
+  return out;
+}
+const MAX_CHART_SPLITS = 4;
+const MAX_GAP = 45 * 864e5;
+// a final partial split only compares with one of similar length
+const comparable = (cur, prev) => cur && prev && (cur.full || Math.abs(cur.dist - prev.dist) < 0.1 * U().dist) ? prev : null;
+const fullSplit = k => sp => sp[k] && sp[k].full ? sp[k] : null;
+const finalSplit = sp => sp.length && !sp[sp.length - 1].full ? sp[sp.length - 1] : null;
+const splitGetter = (sp, k) => sp[k].full ? fullSplit(k) : finalSplit;
+function prevRun(run) {
+  const i = runs.indexOf(run);
+  return i > 0 ? runs[i - 1] : null;
+}
+function fmtChange(cur, prev) {
+  if (cur == null || prev == null) return `<span class="delta"></span>`;
+  const d = Math.round(cur - prev), a = Math.abs(d);
+  const txt = d === 0 ? "±0s" : (d < 0 ? "−" : "+") + (a < 60 ? a + "s" : fmtPace(a));
+  return `<span class="delta${d < 0 ? " good" : ""}">${txt}</span>`;
+}
+function quantile(arr, q) {
+  const s = arr.filter(v => v != null && isFinite(v)).sort((a, b) => a - b);
+  if (!s.length) return null;
+  const i = (s.length - 1) * q, lo = Math.floor(i);
+  return s[lo] + (s[Math.min(lo + 1, s.length - 1)] - s[lo]) * (i - lo);
+}
+function filteredRuns() {
+  if (state.range === "all") return runs;
+  const cutoff = Date.now() - Number(state.range) * 864e5;
+  return runs.filter(r => r.date.getTime() >= cutoff);
+}
+
+// ---------- scales & ticks ----------
+function niceTicks(min, max, target, steps) {
+  const span = max - min || 1;
+  if (!steps) {
+    const mag = 10 ** Math.floor(Math.log10(span / target));
+    steps = [1, 2, 2.5, 5, 10].map(m => m * mag);
+  }
+  const step = steps.find(s => span / s <= target) ?? steps[steps.length - 1];
+  const ticks = [];
+  for (let v = Math.ceil(min / step - 1e-9) * step; v <= max + 1e-9; v += step) ticks.push(+v.toFixed(6));
+  return ticks;
+}
+function timeTicks(min, max) {
+  const day = 864e5, span = (max - min) / day, ticks = [];
+  const d = new Date(min); d.setHours(0, 0, 0, 0);
+  if (span <= 21) {
+    const step = span <= 8 ? 1 : span <= 14 ? 2 : 3;
+    for (d.setDate(d.getDate() + 1); d <= max; d.setDate(d.getDate() + step)) ticks.push({ v: +d, label: fmtDay(d) });
+  } else if (span <= 120) {
+    const step = span <= 60 ? 7 : 14;
+    d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7));
+    for (; d <= max; d.setDate(d.getDate() + step)) ticks.push({ v: +d, label: fmtDay(d) });
+  } else if (span <= 900) {
+    const step = span <= 240 ? 1 : span <= 450 ? 2 : 3;
+    const m = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+    for (; m <= max; m.setMonth(m.getMonth() + step)) {
+      ticks.push({ v: +m, label: m.getMonth() < step ? String(m.getFullYear()) : m.toLocaleDateString(undefined, { month: "short" }) });
+    }
+  } else {
+    for (let y = new Date(d.getFullYear() + 1, 0, 1); y <= max; y.setFullYear(y.getFullYear() + 1)) ticks.push({ v: +y, label: String(y.getFullYear()) });
+  }
+  return ticks;
+}
+function el(tag, attrs = {}, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+// ---------- line chart ----------
+// opts: series [{name, color, points: [{x, y, data}]}] (or points + color for one series),
+//       xTime, xFmt, yFmt, yDomain, yTicks(min,max), invertY, dots, highlight(data)->bool,
+//       tooltip(point, hits)->html, onHover(point|null), onClick(point), height, label
+function lineChart(container, opts) {
+  container.innerHTML = "";
+  const height = opts.height || 200;
+  const m = { top: 10, right: 12, bottom: 26, left: 44 };
+  const width = Math.max(container.clientWidth, 200);
+  const iw = width - m.left - m.right, ih = height - m.top - m.bottom;
+  const svg = el("svg", { width, height, role: "img", "aria-label": opts.label || "" }, container);
+  const tip = document.createElement("div");
+  tip.className = "tooltip";
+  container.appendChild(tip);
+  const valid = p => p.y != null && isFinite(p.y);
+  const series = (opts.series || [{ points: opts.points, color: opts.color }])
+    .map(s => ({ ...s, pts: s.points.filter(valid) })).filter(s => s.pts.length);
+  const all = series.flatMap(s => s.pts);
+  if (!all.length) {
+    el("text", { x: width / 2, y: height / 2, "text-anchor": "middle" }, svg).textContent = "No data";
+    return { setHover() {} };
+  }
+
+  let x0 = Math.min(...all.map(p => p.x)), x1 = Math.max(...all.map(p => p.x));
+  if (opts.xTime) {
+    const pad = Math.max((x1 - x0) * 0.04, 2 * 864e5);
+    x0 -= pad; x1 += pad;
+  }
+  if (x1 === x0) x1 = x0 + 1;
+  let [y0, y1] = opts.yDomain || [Math.min(...all.map(p => p.y)), Math.max(...all.map(p => p.y))];
+  const ypad = (y1 - y0) * 0.12 || Math.abs(y0) * 0.05 || 1;
+  y0 -= ypad; y1 += ypad;
+  const X = v => m.left + (v - x0) / (x1 - x0) * iw;
+  const Y = v => opts.invertY ? m.top + (v - y0) / (y1 - y0) * ih : m.top + (1 - (v - y0) / (y1 - y0)) * ih;
+
+  const yt = opts.yTicks ? opts.yTicks(y0, y1) : niceTicks(y0, y1, 4);
+  for (const v of yt) {
+    el("line", { x1: m.left, x2: m.left + iw, y1: Y(v), y2: Y(v), stroke: css("--grid"), "stroke-width": 1, "shape-rendering": "crispEdges" }, svg);
+    const t = el("text", { x: m.left - 8, y: Y(v), "text-anchor": "end", "dominant-baseline": "middle" }, svg);
+    t.textContent = opts.yFmt(v);
+  }
+  el("line", { x1: m.left, x2: m.left + iw, y1: m.top + ih, y2: m.top + ih, stroke: css("--axis"), "stroke-width": 1, "shape-rendering": "crispEdges" }, svg);
+  const xt = opts.xTime ? timeTicks(x0, x1) : niceTicks(x0, x1, Math.max(3, Math.floor(iw / 70))).map(v => ({ v, label: opts.xFmt(v) }));
+  for (const t of xt) {
+    const tx = el("text", { x: X(t.v), y: m.top + ih + 18, "text-anchor": "middle" }, svg);
+    tx.textContent = t.label;
+  }
+
+  const clipId = "c" + Math.random().toString(36).slice(2);
+  el("rect", { x: m.left, y: m.top, width: iw, height: ih }, el("clipPath", { id: clipId }, el("defs", {}, svg)));
+  const g = el("g", { "clip-path": `url(#${clipId})` }, svg);
+  for (const s of series) {
+    let d = "", pen = false, lastX = null;
+    for (const p of s.points) {
+      if (!valid(p)) { pen = false; continue; }
+      if (opts.maxGap && lastX != null && p.x - lastX > opts.maxGap) pen = false;
+      d += (pen ? "L" : "M") + X(p.x).toFixed(1) + "," + Y(p.y).toFixed(1);
+      pen = true;
+      lastX = p.x;
+    }
+    el("path", { d, fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, g);
+  }
+  if (opts.dots) {
+    for (const s of series) {
+      for (const p of s.pts) {
+        const big = opts.highlight && opts.highlight(p.data);
+        el("circle", { cx: X(p.x), cy: Y(p.y), r: big ? 6 : 4, fill: s.color, stroke: css("--surface-1"), "stroke-width": 2 }, svg);
+      }
+    }
+  }
+
+  const cross = el("line", { y1: m.top, y2: m.top + ih, stroke: css("--text-secondary"), "stroke-width": 1, visibility: "hidden" }, svg);
+  const hoverDots = series.map(s => el("circle", { r: 5, fill: s.color, stroke: css("--surface-1"), "stroke-width": 2, visibility: "hidden" }, svg));
+  const xs = [...new Set(all.map(p => p.x))].sort((a, b) => a - b);
+  const nearestX = px => {
+    let best = null, bd = Infinity;
+    for (const x of xs) { const dd = Math.abs(X(x) - px); if (dd < bd) { bd = dd; best = x; } }
+    return best;
+  };
+  const hitsAt = x => series.map(s => ({ series: s, point: s.pts.find(p => p.x === x) })).filter(h => h.point);
+  function show(x, withTip) {
+    const hits = x == null ? [] : hitsAt(x);
+    hoverDots.forEach(d => d.setAttribute("visibility", "hidden"));
+    if (!hits.length) { cross.setAttribute("visibility", "hidden"); tip.style.display = "none"; return; }
+    const cx = X(x);
+    cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("visibility", "visible");
+    let top = Infinity;
+    for (const h of hits) {
+      const cy = Y(Math.min(Math.max(h.point.y, y0), y1));
+      top = Math.min(top, cy);
+      const dot = hoverDots[series.indexOf(h.series)];
+      dot.setAttribute("cx", cx); dot.setAttribute("cy", cy); dot.setAttribute("visibility", "visible");
+    }
+    if (withTip && opts.tooltip) {
+      tip.innerHTML = opts.tooltip(hits[0].point, hits);
+      tip.style.display = "block";
+      const tw = tip.offsetWidth;
+      tip.style.left = (cx + 12 + tw > width ? cx - 12 - tw : cx + 12) + "px";
+      tip.style.top = Math.max(0, top - tip.offsetHeight - 8) + "px";
+    } else tip.style.display = "none";
+  }
+  const hit = el("rect", { x: m.left, y: 0, width: iw, height: m.top + ih, fill: "transparent" }, svg);
+  if (opts.onClick) hit.style.cursor = "pointer";
+  const xAt = e => nearestX(e.clientX - svg.getBoundingClientRect().left);
+  hit.addEventListener("mousemove", e => {
+    const x = xAt(e);
+    show(x, true);
+    opts.onHover && opts.onHover(hitsAt(x)[0]?.point ?? null);
+  });
+  hit.addEventListener("mouseleave", () => { show(null); opts.onHover && opts.onHover(null); });
+  hit.addEventListener("click", e => {
+    const p = hitsAt(xAt(e))[0]?.point;
+    if (p && opts.onClick) opts.onClick(p);
+  });
+  return {
+    setHover(x) { show(x == null ? null : nearestX(X(x)), false); },
+  };
+}
+
+// ---------- map ----------
+const map = L.map("map", { zoomControl: true, attributionControl: true, scrollWheelZoom: false });
+let tiles = null;
+const routeLayer = L.layerGroup().addTo(map);
+let hoverMarker = null;
+function setTiles() {
+  if (tiles) map.removeLayer(tiles);
+  const style = darkQuery.matches ? "World_Dark_Gray_Base" : "World_Light_Gray_Base";
+  tiles = L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${style}/MapServer/tile/{z}/{y}/{x}`, {
+    maxZoom: 19, maxNativeZoom: 16,
+    attribution: "Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors",
+  }).addTo(map);
+}
+function rampColor(t) {
+  const ramp = darkQuery.matches ? RAMP.dark : RAMP.light;
+  t = Math.min(Math.max(t, 0), 1) * (ramp.length - 1);
+  const i = Math.min(Math.floor(t), ramp.length - 2), f = t - i;
+  const a = ramp[i].match(/\w\w/g).map(h => parseInt(h, 16)), b = ramp[i + 1].match(/\w\w/g).map(h => parseInt(h, 16));
+  return "#" + a.map((v, k) => Math.round(v + (b[k] - v) * f).toString(16).padStart(2, "0")).join("");
+}
+function drawRoute(run) {
+  routeLayer.clearLayers();
+  hoverMarker = null;
+  const tr = run.track;
+  const idx = tr.lat.map((v, i) => i).filter(i => tr.lat[i] != null && tr.lon[i] != null);
+  if (idx.length < 2) {
+    document.getElementById("ramp-lo").textContent = "No GPS for this run";
+    document.getElementById("ramp-hi").textContent = "";
+    return;
+  }
+  const latlngs = idx.map(i => [tr.lat[i], tr.lon[i]]);
+  const metric = state.colorBy === "pace" ? run.smooth : tr.hr;
+  const lo = quantile(idx.map(i => metric[i]), 0.05), hi = quantile(idx.map(i => metric[i]), 0.95);
+  // t = 1 means "more": faster for pace, higher for heart rate
+  const toT = v => v == null ? 0.5 : state.colorBy === "pace" ? (hi - v) / (hi - lo || 1) : (v - lo) / (hi - lo || 1);
+  L.polyline(latlngs, { color: css("--surface-1"), weight: 8, opacity: 0.9, interactive: false }).addTo(routeLayer);
+  for (let k = 1; k < idx.length; k++) {
+    const a = metric[idx[k - 1]], b = metric[idx[k]];
+    const v = a != null && b != null ? (a + b) / 2 : a ?? b;
+    L.polyline([latlngs[k - 1], latlngs[k]], { color: rampColor(toT(v)), weight: 4, opacity: 1, lineCap: "round", interactive: false }).addTo(routeLayer);
+  }
+  L.circleMarker(latlngs[0], { radius: 6, color: css("--text-primary"), weight: 2, fillColor: css("--surface-1"), fillOpacity: 1 })
+    .bindTooltip("Start").addTo(routeLayer);
+  L.circleMarker(latlngs[latlngs.length - 1], { radius: 6, color: css("--surface-1"), weight: 2, fillColor: css("--text-primary"), fillOpacity: 1 })
+    .bindTooltip("Finish").addTo(routeLayer);
+  map.fitBounds(L.latLngBounds(latlngs), { padding: [24, 24] });
+
+  const ramp = darkQuery.matches ? RAMP.dark : RAMP.light;
+  document.getElementById("ramp").style.background = `linear-gradient(90deg, ${ramp.join(",")})`;
+  if (state.colorBy === "pace") {
+    document.getElementById("ramp-lo").textContent = `Slower ${fmtPace(paceU(hi))}`;
+    document.getElementById("ramp-hi").textContent = `${fmtPace(paceU(lo))} /${U().label} faster`;
+  } else {
+    document.getElementById("ramp-lo").textContent = `${Math.round(lo)} bpm`;
+    document.getElementById("ramp-hi").textContent = `${Math.round(hi)} bpm`;
+  }
+}
+function mapHover(run, i) {
+  const tr = run.track;
+  if (i == null || tr.lat[i] == null) {
+    if (hoverMarker) { routeLayer.removeLayer(hoverMarker); hoverMarker = null; }
+    return;
+  }
+  const ll = [tr.lat[i], tr.lon[i]];
+  if (!hoverMarker) {
+    hoverMarker = L.circleMarker(ll, { radius: 7, color: css("--surface-1"), weight: 2, fillColor: css("--series-hr"), fillOpacity: 1, interactive: false }).addTo(routeLayer);
+  } else hoverMarker.setLatLng(ll);
+}
+
+// ---------- rendering ----------
+const $ = id => document.getElementById(id);
+function renderControls() {
+  for (const [id, key] of [["range", "range"], ["unit", "unit"], ["color-by", "colorBy"]]) {
+    for (const b of $(id).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.v === state[key]));
+  }
+}
+function renderHeader() {
+  const built = new Date(DATA.built);
+  $("subtitle").textContent = runs.length
+    ? `${runs.length} runs from ${fmtDayYear(runs[0].date)} to ${fmtDayYear(runs[runs.length - 1].date)} · built ${fmtDay(built)} ${built.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`
+    : "No runs imported yet";
+}
+function renderTiles(list) {
+  const dist = list.reduce((s, r) => s + r.distance_m, 0);
+  const time = list.reduce((s, r) => s + r.timer_s, 0);
+  const hrRuns = list.filter(r => r.avg_hr);
+  const hrTime = hrRuns.reduce((s, r) => s + r.timer_s, 0);
+  const hr = hrTime ? hrRuns.reduce((s, r) => s + r.avg_hr * r.timer_s, 0) / hrTime : null;
+  const tiles = [
+    ["Runs", list.length, ""],
+    ["Distance", fmtDist(dist, 1), U().label],
+    ["Average pace", dist ? fmtPace(time / dist * U().dist) : "–", "/" + U().label],
+    ["Average heart rate", hr ? Math.round(hr) : "–", "bpm"],
+  ];
+  $("tiles").innerHTML = tiles.map(([l, v, u]) =>
+    `<div class="card tile"><div class="label">${l}</div><div class="value">${v}<span class="unit">${u}</span></div></div>`).join("");
+}
+const paceTicks = (a, b) => niceTicks(a, b, 5, [5, 10, 15, 30, 60, 120, 300]);
+function renderTrends(list) {
+  const pts = list.map(r => ({ x: +r.date, data: r }));
+  const select = p => selectRun(p.data.id);
+  const isSel = r => r.id === state.selected;
+  lineChart($("trend-pace"), {
+    points: pts.map(p => ({ ...p, y: paceU(p.data.paceSm) })),
+    xTime: true, invertY: true, dots: true, highlight: isSel, maxGap: MAX_GAP, color: css("--series-pace"),
+    yFmt: fmtPace, yTicks: paceTicks, onClick: select,
+    label: `Average pace per run, ${list.length} runs`,
+    tooltip: p => `<b>${fmtDayYear(p.data.date)}</b><br><span class="key" style="background:${css("--series-pace")}"></span>${fmtPace(p.y)} /${U().label} · ${fmtDist(p.data.distance_m)} ${U().label}`,
+  });
+  lineChart($("trend-hr"), {
+    points: pts.map(p => ({ ...p, y: p.data.avg_hr })),
+    xTime: true, dots: true, highlight: isSel, maxGap: MAX_GAP, color: css("--series-hr"),
+    yFmt: v => String(Math.round(v)), onClick: select,
+    label: `Average heart rate per run, ${list.length} runs`,
+    tooltip: p => `<b>${fmtDayYear(p.data.date)}</b><br><span class="key" style="background:${css("--series-hr")}"></span>avg ${p.y} bpm · max ${p.data.max_hr ?? "–"} bpm`,
+  });
+}
+function renderRun() {
+  const run = runs.find(r => r.id === state.selected);
+  $("run-panel").style.display = run ? "" : "none";
+  if (!run) return;
+  const i = runs.indexOf(run);
+  $("older").disabled = i === 0;
+  $("newer").disabled = i === runs.length - 1;
+  $("run-title").textContent = fmtLong(run.date);
+  const stats = [
+    ["Distance", `${fmtDist(run.distance_m)} ${U().label}`],
+    ["Time", fmtDur(run.timer_s)],
+    ["Pace", `${fmtPace(paceU(run.paceSm))} /${U().label}`],
+    ["Avg HR", run.avg_hr ? `${run.avg_hr} bpm` : "–"],
+    ["Max HR", run.max_hr ? `${run.max_hr} bpm` : "–"],
+    ["Cadence", run.avg_cadence_spm ? `${Math.round(run.avg_cadence_spm)} spm` : "–"],
+    ["Ascent", run.ascent_m != null ? `${Math.round(run.ascent_m / U().elev)} ${U().elevLabel}` : "–"],
+  ];
+  $("run-stats").innerHTML = stats.map(([l, v]) => `<div>${l}<b>${v}</b></div>`).join("");
+  $("pace-unit").textContent = `min/${U().label}, ${U().label} along the run`;
+
+  const tr = run.track;
+  const along = tr.d.map((d, k) => ({ x: d / U().dist, data: k }));
+  const pace = run.smooth.map(v => v == null ? null : paceU(v));
+  const lo = quantile(pace, 0.03), hi = quantile(pace, 0.97);
+  const tipHead = k => `<b>${fmtDist(tr.d[k])} ${U().label}</b> · ${fmtDur(tr.t[k])}<br>`;
+  const paceChart = lineChart($("run-pace"), {
+    points: along.map((p, k) => ({ ...p, y: pace[k] })), yDomain: [lo, hi], invertY: true,
+    color: css("--series-pace"), yFmt: fmtPace, yTicks: paceTicks, xFmt: v => v.toFixed(1), height: 170,
+    label: "Pace along the run",
+    tooltip: p => tipHead(p.data) + `<span class="key" style="background:${css("--series-pace")}"></span>${fmtPace(p.y)} /${U().label}`,
+    onHover: p => { hrChart.setHover(p ? p.x : null); mapHover(run, p ? p.data : null); },
+  });
+  const hrChart = lineChart($("run-hr"), {
+    points: along.map((p, k) => ({ ...p, y: tr.hr[k] })),
+    color: css("--series-hr"), yFmt: v => String(Math.round(v)), xFmt: v => v.toFixed(1), height: 170,
+    label: "Heart rate along the run",
+    tooltip: p => tipHead(p.data) + `<span class="key" style="background:${css("--series-hr")}"></span>${p.y} bpm`,
+    onHover: p => { paceChart.setHover(p ? p.x : null); mapHover(run, p ? p.data : null); },
+  });
+
+  const sp = splits(run), prev = prevRun(run), prevSp = prev ? splits(prev) : [];
+  const prevTitle = prev ? ` title="Change vs ${fmtDayYear(prev.date)}"` : "";
+  $("splits").innerHTML = `<thead><tr><th>${U().label === "mi" ? "Mile" : "Km"}</th><th>Time</th><th>Pace</th><th${prevTitle}>vs prev</th><th>Avg HR</th><th>Elev</th></tr></thead><tbody>` +
+    sp.map((s, k) => `<tr><td>${s.label}</td><td>${fmtDur(s.time)}</td><td>${fmtPace(s.pace)}</td><td${prevTitle}>${fmtChange(s.pace, comparable(s, splitGetter(sp, k)(prevSp))?.pace)}</td><td>${s.hr ?? "–"}</td><td>${s.elev == null ? "–" : (s.elev >= 0 ? "+" : "−") + Math.abs(Math.round(s.elev))} ${U().elevLabel}</td></tr>`).join("") + "</tbody>";
+  drawRoute(run);
+}
+function renderSplits(list) {
+  const name = U().label === "mi" ? "Mile" : "Km";
+  $("split-title").textContent = `${name} splits, run to run`;
+  const per = new Map(runs.map(r => [r.id, splits(r)]));
+  const maxFull = Math.max(0, ...list.map(r => per.get(r.id).filter(s => s.full).length));
+  const finals = list.map(r => finalSplit(per.get(r.id))).filter(Boolean).map(s => s.dist);
+  const cols = [];
+  for (let k = 0; k < maxFull; k++) cols.push({ name: `${name} ${k + 1}`, color: css(`--split-${k + 1}`), get: fullSplit(k), chart: k < MAX_CHART_SPLITS });
+  if (finals.length) cols.push({ name: "Final part", color: css("--split-final"), get: finalSplit, chart: true });
+  const finalMid = finals.length ? quantile(finals, 0.5) : null;
+  const finalLen = finals.length && finals.every(d => Math.abs(d - finalMid) < 0.05 * U().dist) ? `~${fmtDist(finalMid)} ${U().label}` : "";
+  const paceOf = (run, col) => run ? col.get(per.get(run.id))?.pace ?? null : null;
+  const prevPaceOf = (run, col) => {
+    const prev = prevRun(run);
+    return prev ? comparable(col.get(per.get(run.id)), col.get(per.get(prev.id)))?.pace ?? null : null;
+  };
+
+  const series = cols.filter(c => c.chart).map(c => ({
+    name: c.name, color: c.color, col: c,
+    points: list.map(r => ({ x: +r.date, y: paceOf(r, c), data: r })),
+  }));
+  $("split-legend").innerHTML = series.map(s =>
+    `<span><i style="background:${s.color}"></i>${s.name}${s.col.get === finalSplit && finalLen ? ` (${finalLen})` : ""}</span>`).join("");
+  lineChart($("trend-splits"), {
+    series, xTime: true, invertY: true, dots: true, height: 240, maxGap: MAX_GAP,
+    highlight: r => r.id === state.selected, yFmt: fmtPace, yTicks: paceTicks,
+    onClick: p => selectRun(p.data.id),
+    label: `${name} split pace per run, ${list.length} runs`,
+    tooltip: (p, hits) => `<b>${fmtDayYear(p.data.date)}</b>` + hits.map(h =>
+      `<br><span class="key" style="background:${h.series.color}"></span>${h.series.name}${h.series.col.get === finalSplit ? ` (${fmtDist(finalSplit(per.get(p.data.id)).dist)} ${U().label})` : ""} ${fmtPace(h.point.y)} /${U().label} ${fmtChange(h.point.y, prevPaceOf(p.data, h.series.col))}`).join(""),
+  });
+
+  $("split-table").innerHTML = `<thead><tr><th>Date</th><th>Overall</th>${cols.map(c => `<th>${c.name}${c.get === finalSplit ? ` <span class="sub">${finalLen}</span>` : ""}</th>`).join("")}</tr></thead><tbody>` +
+    [...list].reverse().map(r => {
+      const prev = prevRun(r);
+      const overall = paceU(r.paceSm), prevOverall = prev ? paceU(prev.paceSm) : null;
+      return `<tr data-id="${r.id}" tabindex="0" aria-selected="${r.id === state.selected}"><td>${r.date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" })}</td>` +
+        `<td>${fmtPace(overall)}${fmtChange(overall, prevOverall)}</td>` +
+        cols.map(c => {
+          const v = paceOf(r, c);
+          const sp = c.get(per.get(r.id));
+          const title = c.get === finalSplit && sp ? ` title="${fmtDist(sp.dist)} ${U().label}"` : "";
+          return `<td${title}>${v == null ? "–" : fmtPace(v) + fmtChange(v, prevPaceOf(r, c))}</td>`;
+        }).join("") + "</tr>";
+    }).join("") + "</tbody>";
+  const per1 = U().label === "mi" ? "mile" : "km";
+  $("split-note").textContent = `Pace per ${per1}. The small number is the change from the same split on the previous run: −9s means 9 seconds per ${per1} faster.` +
+    (maxFull > MAX_CHART_SPLITS ? ` The chart shows the first ${MAX_CHART_SPLITS} ${name.toLowerCase()}s and the final part; the table shows all of them.` : "");
+}
+function renderTable(list) {
+  $("runs").innerHTML = `<thead><tr><th>Date</th><th>Distance</th><th>Time</th><th>Pace</th><th>Avg HR</th><th>Max HR</th><th>Cadence</th><th>Ascent</th></tr></thead><tbody>` +
+    [...list].reverse().map(r => `<tr data-id="${r.id}" tabindex="0" aria-selected="${r.id === state.selected}">
+      <td>${r.date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" })}</td>
+      <td>${fmtDist(r.distance_m)} ${U().label}</td><td>${fmtDur(r.timer_s)}</td><td>${fmtPace(paceU(r.paceSm))} /${U().label}</td>
+      <td>${r.avg_hr ?? "–"}</td><td>${r.max_hr ?? "–"}</td><td>${r.avg_cadence_spm ? Math.round(r.avg_cadence_spm) : "–"}</td>
+      <td>${r.ascent_m != null ? Math.round(r.ascent_m / U().elev) + " " + U().elevLabel : "–"}</td></tr>`).join("") + "</tbody>";
+}
+function selectRun(id) {
+  state.selected = id;
+  const list = filteredRuns();
+  renderTrends(list);
+  renderSplits(list);
+  renderTable(list);
+  renderRun();
+}
+function render() {
+  renderControls();
+  renderHeader();
+  if (!runs.length) {
+    $("app").innerHTML = `<div class="card empty">No runs yet. Plug in the watch and run <code>make sync</code>.</div>`;
+    return;
+  }
+  const list = filteredRuns();
+  renderTiles(list);
+  renderTrends(list);
+  renderSplits(list);
+  renderTable(list);
+  renderRun();
+}
+
+// ---------- events ----------
+function bindSeg(id, key, persist) {
+  $(id).addEventListener("click", e => {
+    const v = e.target.dataset && e.target.dataset.v;
+    if (!v || v === state[key]) return;
+    state[key] = v;
+    if (persist) localStorage.setItem(key, v);
+    render();
+  });
+}
+bindSeg("range", "range", true);
+bindSeg("unit", "unit", true);
+bindSeg("color-by", "colorBy", false);
+for (const id of ["runs", "split-table"]) {
+  $(id).addEventListener("click", e => { const tr = e.target.closest("tr[data-id]"); if (tr) selectRun(tr.dataset.id); });
+  $(id).addEventListener("keydown", e => { const tr = e.target.closest("tr[data-id]"); if (tr && e.key === "Enter") selectRun(tr.dataset.id); });
+}
+$("older").addEventListener("click", () => { const i = runs.findIndex(r => r.id === state.selected); if (i > 0) selectRun(runs[i - 1].id); });
+$("newer").addEventListener("click", () => { const i = runs.findIndex(r => r.id === state.selected); if (i < runs.length - 1) selectRun(runs[i + 1].id); });
+darkQuery.addEventListener("change", () => { setTiles(); render(); });
+let resizeTimer;
+addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 150); });
+
+setTiles();
+render();
+</script>
+</body>
+</html>
